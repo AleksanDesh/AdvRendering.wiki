@@ -179,7 +179,7 @@ CapFrameX is then used to compare the captures directly. The comparison should b
 ## Baseline
 Figure 0: In this scenario the engine renders a scene with and without the implemented feature and octree.
 <img width="1061" height="609" alt="image" src="https://github.com/user-attachments/assets/9169297d-f7b5-4678-8012-3778cb822e5b" />
-In the first case, the scene is rendered without the implemented features. The second case is the baseline for the feature, using 4 rays, and has octree with values (128, 8, lineShaderProgram);. The last version has no accelerating structure enabled.
+In the first case, the scene is rendered without the implemented features. The second case is the baseline for the feature, using 4 rays, and octree with values (128, 8, lineShaderProgram). The last version has no accelerating structure enabled.
 
 
 ## uShadowSamples comparison. 
