@@ -153,7 +153,7 @@ float softShadow(vec3 hitPos, ivec2 pix)
 
 CapFrameX is used as the benchmarking tool for this project. It captures frametimes and provides a comparison view where multiple records can be compared through bar charts and frametime/FPS graphs. The record list automatically picks up captures from the configured output directory, which makes it practical to run repeated tests and compare them afterwards.
 
-My benchmark keeps the scene, camera position, resolution (except for the last benchmark), and object placement fixed. Only the following values are changed between runs, using my self-made benchmark tool:
+My benchmark keeps the scene, camera position, resolution, and object placement fixed. Only the following values are changed between runs, using my self-made benchmark tool:
 
 shadow ray count (uShadowSamples)
 octree size / enabling
