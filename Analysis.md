@@ -156,7 +156,6 @@ CapFrameX is used as the benchmarking tool for this project. It captures frameti
 My benchmark keeps the scene, camera position, resolution (except for the last benchmark), and object placement fixed. Only the following values are changed between runs, using my self-made benchmark tool:
 
 shadow ray count (uShadowSamples)
-shadow distance (uShadowDistance)
 octree size / enabling
 
 Each test case is captured separately in CapFrameX and renamed so the setting values are immediately visible in the comparison view.
@@ -172,9 +171,7 @@ The analysis compares the render-time cost of the raytracing shadow pass itself.
 
 The first test compares different values of uShadowSamples. The expectation is that one shadow ray gives the best framerate, while higher sample counts increase cost because each pixel must evaluate more shadow directions. Octree is used as an acceleration structure with this settings: Octree(128, 8, lineShaderProgram); where 128 is the size of the octree, and 8 is the minimal size.
 
-The second test compares different octree sizes. This is the structural performance test: smaller or larger nodes change how quickly the traversal can reject empty space and how often occupied nodes are reached. The result should show whether the chosen octree granularity is a good fit for this scene. For this test 4 ray samples are going to be used.
-
-The last test compares a variety of tests, that may be interesting. The tests will include enabled / disabled octree, comprasion of CPU vs GPU bounded tracings and different resolutions.
+The second test compares different octree sizes. This is the structural performance test: smaller or larger nodes change how quickly the traversal can reject empty space and how often occupied nodes are reached. The result should show whether the chosen octree granularity is a good fit for this scene. For this test 4 ray samples are going to be used. The tests will include enabled / disabled octree.
 
 CapFrameX is then used to compare the captures directly. The comparison should be read primarily through median FPS, and frametime. A lower frametime means better performance, while fewer spikes mean more stable rendering.
 
@@ -194,14 +191,32 @@ The 1-sample version gives the best performance by a clear margin, with the high
 
 ## octree comparison.
 
+Figure 3: Test case with octree enabled and disabled, with 4 ray samples. 
 
-Figure 3: 
-## interesting tests.
+<img width="1297" height="609" alt="image" src="https://github.com/user-attachments/assets/5f64f521-b3bf-4144-a98e-8b6b93d92cd7" />
+
+Figure 3 shows the result of comparing the ray-tracing shadow test with the octree enabled and disabled using 4 ray samples. The FPS results indicate a very large performance difference between the two configurations. With the octree enabled, the test reaches 61.5 median FPS, 64.1 max FPS, and 28.7 min FPS, while the version without the octree stays at only 2.8 median FPS, 2.8 max FPS, and 2.5 min FPS. This shows that the octree is highly effective in reducing the amount of ray-intersection work, and that without spatial acceleration the shadow-ray cost becomes too high for practical real-time rendering. In this test case, the octree version is clearly the better choice because it preserves usable frame rates while keeping the ray-tracing shadow feature active.
+
+Frame-time difference between two frames with octree enabled and disabled, shows the frametime-difference behavior for the same test. With the octree enabled, the frame-time difference remains relatively controlled, and values above 2 ms appear only after about 99% of the run. Without the octree, the frametime grows much sooner and becomes significantly worse over time: it reaches 2+ ms at around 80%, 8+ ms at 93%, and 12+ ms at 97%. This means that the no-octree version is not only much slower overall, but also becomes increasingly unstable as the test progresses. The octree therefore improves both performance and frametime consistency, which makes it the stronger approach for ray-traced shadows in this implementation.
+
+
+Figure 4: Different octree leaf node size comparison:
+<img width="1066" height="756" alt="image" src="https://github.com/user-attachments/assets/ba5fc2c3-cbaa-457b-a607-b9b7dbc86f95" />
+
+Figure 4 compares different octree sizes while keeping the shadow sample count fixed at 4. The results show a clear and stable performance improvement as the octree becomes larger. The smallest octree size has the lowest median FPS and the least consistent frametime distribution, while the larger sizes perform noticeably better. The 8 and 16 size variants are especially efficient, with the 16 size configuration reaching the highest FPS and the most stable frametimes overall.
+
+This behavior is expected in the current shadow-tracing implementation, because each leaf node is treated as a blocking volume. A finer octree increases traversal cost and creates more work per shadow ray, while a coarser octree reduces the number of nodes that have to be checked. In this scene, the larger octree sizes therefore provide the best balance between performance and the current block-based shadow representation.
+
 
 # ****Conclusion****
 
 
 ***
 
-To be done
+This project shows that ray-traced shadows are a practical fit for a real-time engine when they are combined with a spatial acceleration structure and a controllable sampling strategy. The implementation proved that the octree is the key performance feature: with octree traversal enabled, the shadow pass remains usable in real time, while disabling the octree makes the cost of visibility testing far too expensive. The benchmark also showed that shadow quality and performance are strongly affected by both the number of shadow rays and the screen coverage of the shaded object. In the far-distance test case, 4 shadow samples gave the best balance between image stability and framerate, while the close-distance test case demonstrated that the same sampling settings become much more expensive when the shadowed object occupies most of the frame.
+
+The octree size tests further showed that coarser leaf granularity can improve performance in the current block-based shadow model, because fewer nodes must be traversed per ray. Since the current system treats occupied leaf nodes as the shadowing unit, the measured results reflect the cost of hierarchical visibility testing rather than exact triangle-level shadowing. Overall, the tests confirm that the current approach is effective as a lightweight real-time shadow system, especially for dynamic scenes where precomputed shadow techniques are less suitable.
+
+One important limitation is that the shadow pass is currently rendered at the same resolution as the scene, which in the benchmark was 1920 × 1080. This keeps shadow detail consistent, but it also means that the cost scales directly with full-resolution pixel coverage. A clear next optimization would be to render the shadow result at a lower internal resolution and upscale it afterward. This will result in much more noise, therefore the approach would benefit significantly from a post-process blurring shader applied to the shadow image. That would reduce the number of shadow rays traced per frame while preserving most of the visible shadow structure, making the system more suitable for higher-performance real-time use. 
+
 
