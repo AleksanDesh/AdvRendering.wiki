@@ -2,9 +2,37 @@
 
 ***
 
-This project uses an octree as a spatial acceleration structure for shadow ray testing. The main goal is not yet exact triangle-level shadowing, but fast rejection of empty space so the renderer can evaluate shadows with less work per pixel. This is especially useful in a real-time renderer, because the shader casts shadow rays for many pixels every frame, and most of those rays only need to determine whether a node blocks the light path.
+Ray tracing for shadows is the process of shooting a visibility ray from a shaded point toward a light source and checking whether geometry blocks that path. In game engines, this is used for hard shadows when one ray is enough to decide “lit” versus “occluded,” and for soft shadows when multiple samples or approximations are used to estimate a penumbra. Recent work in real-time rendering and game-focused systems shows that ray-traced shadows are especially valuable when engines need physically grounded visibility, dynamic geometry, and shadow behavior that remains stable under changing scenes.
 
-The current implementation uses node occupancy: if a ray intersects an occupied leaf node, the shader treats it as a shadow blocker. This fits the current “Minecraft-style” approach, where a leaf node is used as a coarse spatial unit rather than testing every triangle individually. The octree therefore acts as a lightweight visibility structure that can be used to measure performance before moving to more exact intersection logic.
+The main strength of ray-traced shadows is geometric correctness. Instead of approximating occlusion through a shadow map, the engine tests the actual scene geometry along the light path, which is why modern hybrid renderers can describe ray-traced hard shadows as direct-illumination occlusion and then refine them with edge softening or indirect-occlusion reconstruction. Tan et al. (2024) use that exact framing in a distributed hybrid rendering system for game and metaverse applications, while Tan et al. (2022) show that ray tracing can also be combined with approximate signed-distance representations to produce soft shadow penumbras at interactive rates.
+
+Its usefulness in engines is practical, not just visual. Ray-traced shadows are attractive when the scene changes frequently, when objects move in complex ways, or when the engine already has a ray-tracing-capable pipeline and wants to avoid the maintenance cost of multiple special-case shadow techniques. Min et al. (2020) demonstrate this direction by mapping octree leaf voxels to axis-aligned bounding boxes and using GPU ray shooting to accelerate occupancy queries, reporting more than three orders of magnitude speedup over a CPU octree baseline. That is a strong indicator that visibility-style queries are a good fit for GPU acceleration, especially when the data are already spatially hierarchical.
+
+The main complexity is that ray-traced shadows are not “free” just because they are accurate. Ray tracing pipelines spend a large share of their time in acceleration-structure traversal, and that traversal is memory-sensitive and difficult to keep coherent across many rays. Demoullin et al. (2019) note that traversal consumes a significant portion of ray-tracing rendering time and that redundant traversals are common, while Tozlu et al. (2026) describe BVH traversal as a memory-bound bottleneck in modern ray tracing. In engine terms, this means the cost is dominated less by the math of ray-box tests and more by how efficiently the engine organizes geometry, batches rays, and feeds the hardware.
+
+A useful first-order complexity model is the following. Let P be the number of shaded pixels, L the number of shadow-casting lights evaluated per pixel, S the number of shadow samples per light, and N the number of primitives or tree nodes in the acceleration structure. For a balanced hierarchy, one shadow query is typically modeled as O(log N + k) on average, where k is the small number of candidate leaf/primitive tests needed after traversal; therefore a frame with ray-traced shadows is often approximated as O(P · L · S · (log N + k)). In the worst case, when traversal becomes poorly selective or the scene defeats the hierarchy, the cost can degrade toward O(P · L · S · N). This is why soft shadows are more expensive than hard shadows: they increase S, sometimes by a lot, because the engine has to integrate over an area light or otherwise estimate a penumbra rather than do a single binary occlusion test. The same reasoning also explains why real-time systems often trade exactness for sampling reuse, denoising, or approximate shadow representations.
+
+That tradeoff is visible in recent research. Jung et al. (2020) show that even in a specialized setting, fast soft shadows require algorithmic structure such as dynamic programming and mipmapped minima to stay real-time. Tan et al. (2024) further show that realistic shadows in interactive applications may be delivered as part of a hybrid pipeline, rather than as a pure brute-force ray-tracing solution. The pattern is consistent: ray tracing gives the engine the most faithful shadow visibility, but usable performance depends on hierarchy design, traversal efficiency, and how aggressively the engine reduces the number of rays that must be traced.
+
+For game engines, the architectural implication is clear. Ray-traced shadows belong in a renderer that can already handle spatial data structures, buffer uploads, and highly parallel work distribution. They are most compelling when the scene is dynamic enough that precomputed shadows are insufficient, but structured enough that a BVH, octree, or similar hierarchy can prune most of the scene quickly. The feature is therefore not simply a visual upgrade; it is an engine-system choice that shifts work from approximation-heavy shadow techniques to a more exact visibility test whose performance depends on traversal quality, ray coherence, and the cost of synchronization between CPU scene updates and GPU execution.
+
+Demoullin, F., Gubran, A., & Aamodt, T. (2019). Hash-based ray path prediction: Skipping BVH traversal computation by exploiting ray locality. 
+https://arxiv.org/abs/1910.01304
+
+Jung, D., Schrempp, F., & Son, S. (2020). Optimally fast soft shadows on curved terrain with dynamic programming and maximum mipmaps. 
+https://arxiv.org/abs/2005.06671
+
+Min, H., Han, K. M., & Kim, Y. J. (2020). Accelerating probabilistic volumetric mapping using ray-tracing graphics hardware. 
+https://arxiv.org/abs/2011.10348
+
+Tan, Y. W., Chua, N., Koh, C., & Bhojan, A. (2022). RTSDF: Real-time signed distance fields for soft shadow approximation in games. 
+https://arxiv.org/abs/2210.06160?utm_source=chatgpt.com
+
+Tan, Y. W., Low, S. E., Chow, J., Teo, J., & Bhojan, A. (2024). DHR+S: Distributed hybrid rendering with realistic real-time shadows for interactive thin client metaverse and game applications.
+https://arxiv.org/abs/2406.06963?utm_source=chatgpt.com
+
+Tozlu, Y. S., Naithani, A., & Zhou, H. (2026). TTP: A hardware-efficient design for precise prefetching in ray tracing. 
+https://arxiv.org/abs/2605.16253?utm_source=chatgpt.com
 
 # ****Implementation****
 
@@ -125,7 +153,7 @@ float softShadow(vec3 hitPos, ivec2 pix)
 
 CapFrameX is used as the benchmarking tool for this project. It captures frametimes and provides a comparison view where multiple records can be compared through bar charts and frametime/FPS graphs. The record list automatically picks up captures from the configured output directory, which makes it practical to run repeated tests and compare them afterwards.
 
-The benchmark keeps the scene, camera position, resolution (except for the last benchmark), and object placement fixed. Only the following values are changed between runs:
+My benchmark keeps the scene, camera position, resolution (except for the last benchmark), and object placement fixed. Only the following values are changed between runs, using my self-made benchmark tool:
 
 shadow ray count (uShadowSamples)
 shadow distance (uShadowDistance)
@@ -142,15 +170,33 @@ Each test case is captured separately in CapFrameX and renamed so the setting va
 
 The analysis compares the render-time cost of the raytracing shadow pass itself. The tests are intentionally limited to one scene setup with two objects, where one object receives shadows from the other. This keeps the benchmark focused on the effect of the shader parameters instead of introducing unrelated scene variation.
 
-The first test compares different values of uShadowSamples. The expectation is that one shadow ray gives the best framerate, while higher sample counts increase cost because each pixel must evaluate more shadow directions.
+The first test compares different values of uShadowSamples. The expectation is that one shadow ray gives the best framerate, while higher sample counts increase cost because each pixel must evaluate more shadow directions. Octree is used as an acceleration structure with this settings: Octree(128, 8, lineShaderProgram); where 128 is the size of the octree, and 8 is the minimal size.
 
-The second test compares different uShadowDistance values. This checks whether shorter shadow ranges reduce traversal cost and improve frametime stability, especially in a scene where most relevant geometry is near the objects that actually interact with the light.
-
-The third test compares different octree sizes. This is the structural performance test: smaller or larger nodes change how quickly the traversal can reject empty space and how often occupied nodes are reached. The result should show whether the chosen octree granularity is a good fit for this scene.
+The second test compares different octree sizes. This is the structural performance test: smaller or larger nodes change how quickly the traversal can reject empty space and how often occupied nodes are reached. The result should show whether the chosen octree granularity is a good fit for this scene. For this test 4 ray samples are going to be used.
 
 The last test compares a variety of tests, that may be interesting. The tests will include enabled / disabled octree, comprasion of CPU vs GPU bounded tracings and different resolutions.
 
-CapFrameX is then used to compare the captures directly. The comparison should be read primarily through average FPS, average frametime, and frametime spikes. A lower frametime means better performance, while fewer spikes mean more stable rendering.
+CapFrameX is then used to compare the captures directly. The comparison should be read primarily through median FPS, and frametime. A lower frametime means better performance, while fewer spikes mean more stable rendering.
+
+## uShadowSamples comparison. 
+
+Figure 1: In this test case 1, 2, 4, 8, 12 shadow rays were compared by performance from far away.
+<img width="786" height="755" alt="image" src="https://github.com/user-attachments/assets/2cea4153-f6b7-41f2-9a6c-159793e9bd4c" />
+
+Figure 1 shows the result of comparing 1, 2, 4, 8, and 12 shadow rays in the far-distance test case. The chart indicates that increasing the number of shadow samples reduces performance, but also improves stability. The 1-sample and 2-sample variants reach the highest average FPS, but the 2-sample case also shows a notably poor minimum FPS, which suggests less consistent frametime behavior. The 4-sample configuration provides the best balance between performance and stability: it keeps the median FPS close to the lower-sample cases while avoiding the larger frametime fluctuations seen in the 2-sample test. The 8-sample and 12-sample variants produce more stable shadow evaluation, but their lower FPS makes them less suitable for real-time use. For this reason, 4 shadow samples is the best overall choice for the current implementation, since it gives a good compromise between visual quality and runtime cost.
+
+Figure 2: In this test case 1, 2, 4, 8, 12 shadow rays were compared by performance from very close distance.
+<img width="765" height="732" alt="image" src="https://github.com/user-attachments/assets/d737c973-030e-41b5-b7de-f7aad948d0a2" />
+
+Figure 2 shows the same shadow-sampling test as before, but from an extremely close camera position where the shadow-receiving object covers most of the screen. In this case, the cost increases sharply because many more pixels belong to the shaded object, so the shader has to launch shadow rays for a much larger portion of the frame. Since the ray count is applied per pixel, the total amount of work grows directly with screen coverage, which explains why the close-up benchmark is much slower than the far-distance test even though the scene setup is otherwise unchanged.
+The 1-sample version gives the best performance by a clear margin, with the highest median FPS and the best overall frametime behavior. The 2-sample variant is already noticeably slower, while 4, 8, and 12 samples reduce performance to a level that is no longer suitable for real-time use in this close-up case. This shows that sample count has a much stronger impact when the shaded object occupies most of the frame, because the number of shadow rays per frame becomes much larger.
+
+
+## octree comparison.
+
+
+Figure 3: 
+## interesting tests.
 
 # ****Conclusion****
 
