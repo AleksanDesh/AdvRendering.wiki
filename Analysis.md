@@ -167,13 +167,19 @@ Each test case is captured separately in CapFrameX and renamed so the setting va
 ***
 
 
-The analysis compares the render-time cost of the raytracing shadow pass itself. The tests are intentionally limited to one scene setup with two objects, where one object receives shadows from the other. This keeps the benchmark focused on the effect of the shader parameters instead of introducing unrelated scene variation.
+The analysis compares the render-time cost of the raytracing shadow pass itself. The tests are intentionally limited to one scene setup with two objects, where one object receives shadows from the other. This keeps the benchmark focused on the effect of the shader parameters instead of introducing unrelated scene variation. All tests are conducted in 1920 x 1080 resolution.
 
 The first test compares different values of uShadowSamples. The expectation is that one shadow ray gives the best framerate, while higher sample counts increase cost because each pixel must evaluate more shadow directions. Octree is used as an acceleration structure with this settings: Octree(128, 8, lineShaderProgram); where 128 is the size of the octree, and 8 is the minimal size.
 
 The second test compares different octree sizes. This is the structural performance test: smaller or larger nodes change how quickly the traversal can reject empty space and how often occupied nodes are reached. The result should show whether the chosen octree granularity is a good fit for this scene. For this test 4 ray samples are going to be used. The tests will include enabled / disabled octree.
 
 CapFrameX is then used to compare the captures directly. The comparison should be read primarily through median FPS, and frametime. A lower frametime means better performance, while fewer spikes mean more stable rendering.
+
+
+## Baseline
+Figure 0: In this scenario the engine renders a scene without and without the implemented feature and octree.
+<img width="1061" height="609" alt="image" src="https://github.com/user-attachments/assets/9169297d-f7b5-4678-8012-3778cb822e5b" />
+
 
 ## uShadowSamples comparison. 
 
